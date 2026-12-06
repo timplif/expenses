@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Расходы">
+<title>Расходы</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="app">
+  <section class="page">
+    <header class="month-header">
+      <button id="prev-month" class="month-nav" aria-label="Предыдущий месяц">‹</button>
+      <div class="month-center">
+        <div id="month-name" class="month-name">—</div>
+        <div id="month-total" class="month-total">0 ₽</div>
+      </div>
+      <button id="next-month" class="month-nav" aria-label="Следующий месяц">›</button>
+    </header>
+
+    <div id="donut-wrap" class="donut-wrap"></div>
+
+    <div id="cats" class="cats"></div>
+
+    <div id="cat-header" class="cat-header hidden">
+      <button id="back-btn" class="month-nav" aria-label="Назад">‹</button>
+      <div id="cat-title" class="cat-title"></div>
+    </div>
+
+    <div id="list" class="list"></div>
+  </section>
+
+  <!-- Кнопка добавления -->
+  <button id="fab" class="fab" aria-label="Добавить расход">+</button>
+
+  <!-- Форма добавления/редактирования -->
+  <div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="sheet" class="sheet hidden">
+    <h2 id="sheet-title">Новый расход</h2>
+    <input id="f-amount" class="field amount" type="text" inputmode="decimal" placeholder="0 ₽" autocomplete="off">
+    <div id="f-categories" class="chips"></div>
+    <input id="f-note" class="field" type="text" placeholder="Заметка" autocomplete="off">
+    <div class="quick-dates" id="quick-dates">
+      <button data-days="0">Сегодня</button>
+      <button data-days="1">Вчера</button>
+      <button data-days="2">Позавчера</button>
+    </div>
+    <input id="f-date" class="field" type="date">
+    <div class="sheet-actions">
+      <button id="btn-delete" class="btn danger hidden">Удалить</button>
+      <button id="btn-save" class="btn primary">Сохранить</button>
+    </div>
+    <button id="btn-cancel" class="btn ghost">Отмена</button>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <div id="build-tag" style="position:fixed;left:8px;bottom:2px;font-size:9px;opacity:.35;color:#fff;z-index:1">v7</div>
+</main>
+<script src="app.js?v=8"></script>
+</body>
+</html>
