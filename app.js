@@ -438,8 +438,8 @@ $("a-go").onclick = async () => {
   if (!login || !pass) return showAuthError("Введите логин и пароль");
   if (login.includes("@") === false && login.length < 3) return showAuthError("Логин — минимум 3 символа");
   if (pass.length < 6) return showAuthError("Пароль — минимум 6 символов");
-  // Supabase ждёт email: логин превращаем в фиктивный "логин@expenses.local"; явный email тоже принимаем
-  const email = login.includes("@") ? login : login.toLowerCase() + "@expenses.local";
+  // Supabase ждёт email: логин превращаем в фиктивный "логин@expenses-app.dev"; явный email тоже принимаем
+  const email = login.includes("@") ? login : login.toLowerCase() + "@expenses-app.dev";
   const btn = $("a-go");
   btn.disabled = true;
   const label = btn.textContent;
