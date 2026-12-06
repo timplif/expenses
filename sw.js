@@ -1,4 +1,4 @@
-const CACHE = "expenses-v8";
+const CACHE = "expenses-v10";
 const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.webmanifest"];
 
 self.addEventListener("install", e => {

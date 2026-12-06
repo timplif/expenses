@@ -15,7 +15,7 @@
 </head>
 <body>
 <main id="app">
-  <section class="page">
+  <section class="page" id="page">
     <header class="month-header">
       <button id="prev-month" class="month-nav" aria-label="Предыдущий месяц">‹</button>
       <div class="month-center">
@@ -35,6 +35,8 @@
     </div>
 
     <div id="list" class="list"></div>
+
+    <button id="logout" class="logout">Выйти</button>
   </section>
 
   <!-- Кнопка добавления -->
@@ -60,9 +62,22 @@
     <button id="btn-cancel" class="btn ghost">Отмена</button>
   </div>
 
+  <!-- Экран входа -->
+  <div id="auth" class="auth hidden">
+    <div class="auth-card">
+      <div class="auth-emoji">💸</div>
+      <div id="auth-title" class="auth-title">Расходы</div>
+      <input id="a-email" class="field" type="text" placeholder="Логин" autocomplete="username">
+      <input id="a-pass" class="field" type="password" placeholder="Пароль" autocomplete="current-password">
+      <div id="auth-error" class="auth-error hidden"></div>
+      <button id="a-go" class="btn primary">Войти</button>
+      <button id="a-mode" class="btn ghost">Создать аккаунт</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
-  <div id="build-tag" style="position:fixed;left:8px;bottom:2px;font-size:9px;opacity:.35;color:#fff;z-index:1">v7</div>
+  <div id="build-tag" style="position:fixed;left:8px;bottom:2px;font-size:9px;opacity:.35;color:#fff;z-index:1">v9</div>
 </main>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

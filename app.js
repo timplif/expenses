@@ -1,5 +1,5 @@
 /* ===== Конфигурация ===== */
-// Данные лежат в Supabase, доступны через наш прокси /api (см. api/proxy.js)
+// Данные лежат в Supabase, доступны через наш прокси /api (см. api/expenses.js, api/auth.js)
 const SUPABASE_KEY = "sb_publishable_0qu9Lf_DChJYBMTeL8cEmA_LVzY4UxW";
 
 const CATEGORIES = [
@@ -24,6 +24,45 @@ const CAT_COLOR = Object.fromEntries(CATEGORIES.map((c, i) => [c.name, CAT_COLOR
 const MONTHS = ["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"];
 const MONTHS_GEN = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
 
+/* ===== Аккаунты ===== */
+// Сессия живёт в localStorage: {access_token, refresh_token, user_id, expires_at}
+const SKEY = "expenses_session";
+let session = null;
+try { session = JSON.parse(localStorage.getItem(SKEY)); } catch {}
+
+const authReq = (op, body) =>
+  fetch("/api/auth", {
+    method: "POST",
+    cache: "no-store",
+    headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ op, ...body }),
+  });
+
+function setSession(j) {
+  session = {
+    access_token: j.access_token,
+    refresh_token: j.refresh_token,
+    user_id: j.user?.id,
+    expires_at: Date.now() + (j.expires_in || 3600) * 1000 - 60000, // обновляем за минуту до конца
+  };
+  localStorage.setItem(SKEY, JSON.stringify(session));
+}
+
+function logout() {
+  localStorage.removeItem(SKEY);
+  location.reload();
+}
+
+async function refreshSession() {
+  try {
+    const r = await authReq("refresh", { refresh_token: session.refresh_token });
+    if (!r.ok) throw 0;
+    setSession(await r.json());
+  } catch {
+    logout(); // refresh-токен истёк — просим войти заново
+  }
+}
+
 /* ===== Состояние ===== */
 let viewMonth = new Date(); viewMonth.setDate(1);
 let editingId = null;
@@ -31,22 +70,37 @@ let selectedCategory = null;
 let openCat = null; // открытая категория (экран истории)
 let cache = []; // все расходы, загруженные в последний раз
 
-const api = (path, opts = {}) =>
-  fetch("/api/" + path, {
+const api = async (path, opts = {}, retried = false) => {
+  if (!session) throw new Error("Не выполнен вход");
+  if (Date.now() >= session.expires_at) await refreshSession();
+  if (!session) throw new Error("Не выполнен вход");
+  const r = await fetch("/api/" + path, {
     ...opts,
     cache: "no-store", // standalone-PWA: iOS может отдавать закэшированные GET-ответы
     headers: {
       apikey: SUPABASE_KEY,
-      Authorization: "Bearer " + SUPABASE_KEY,
+      Authorization: "Bearer " + session.access_token,
       "Content-Type": "application/json",
       ...opts.headers,
     },
   });
+  // JWT истёк — обновляем сессию и пробуем ещё раз (только один раз)
+  if (r.status === 401 && !retried) {
+    await refreshSession();
+    return api(path, opts, true);
+  }
+  return r;
+};
 
 const fmt = n => n.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " ₽";
 const $ = id => document.getElementById(id);
 const iso = d =>
   d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const animate = (el, name, ms = 250) => {
+  el.style.animation = "none";
+  void el.offsetWidth; // перезапуск CSS-анимации
+  el.style.animation = `${name} ${ms}ms ease`;
+};
 
 /* ===== Загрузка данных ===== */
 async function loadAll() {
@@ -55,12 +109,15 @@ async function loadAll() {
   cache = await r.json();
 }
 
+// save() возвращает сохранённую строку (Prefer return=representation) — для оптимистичного UI
 async function save(expense) {
   const r = await api("expenses" + (expense.id ? "?id=eq." + expense.id : ""), {
     method: expense.id ? "PATCH" : "POST",
+    headers: { Prefer: "return=representation" },
     body: JSON.stringify({ amount: expense.amount, category: expense.category, note: expense.note, spent_at: expense.spent_at }),
   });
   if (!r.ok) throw new Error(await r.text());
+  return (await r.json())[0];
 }
 
 async function remove(id) {
@@ -91,11 +148,15 @@ function render() {
     $("cats").classList.add("hidden");
     $("cat-header").classList.remove("hidden");
     $("cat-title").textContent = (CAT_EMOJI[openCat] || "✨") + " " + openCat;
+    $("logout").classList.add("hidden");
     renderList(list.filter(e => e.category === openCat), true);
+    animate($("list"), "slideLeft", 220);
+    animate($("cat-header"), "slideLeft", 220);
   } else {
     $("cat-header").classList.add("hidden");
     $("donut-wrap").classList.remove("hidden");
     $("cats").classList.remove("hidden");
+    $("logout").classList.remove("hidden");
     renderDonut(list, total);
     renderList([], false);
   }
@@ -120,6 +181,7 @@ function renderList(list, showEmpty) {
       : "";
   } else {
     listEl.innerHTML = "";
+    let i = 0;
     for (const [day, items] of byDay) {
       const daySum = items.reduce((s, e) => s + +e.amount, 0);
       const group = document.createElement("div");
@@ -130,6 +192,7 @@ function renderList(list, showEmpty) {
       for (const e of items) {
         const row = document.createElement("div");
         row.className = "expense";
+        row.style.animationDelay = (i++ * 25) + "ms";
         row.innerHTML = `<div class="expense-icon">${CAT_EMOJI[e.category] || "✨"}</div>
           <div class="expense-main">
             <div class="expense-cat">${esc(e.category)}</div>
@@ -179,9 +242,9 @@ function renderDonut(list, total) {
       <div class="donut-center"><div class="donut-total" style="font-size:${fontSize}px">${t}</div></div>
     </div>`;
 
-  // Строки категорий
-  catsEl.innerHTML = `<div class="cat-card">` + cats.map(([cat, sum]) => `
-    <div class="cat-row" data-cat="${esc(cat)}">
+  // Строки категорий (каскадное появление)
+  catsEl.innerHTML = `<div class="cat-card">` + cats.map(([cat, sum], i) => `
+    <div class="cat-row" data-cat="${esc(cat)}" style="animation-delay:${i * 30}ms">
       <span class="cat-dot" style="background:${CAT_COLOR[cat] || "#f003fc"}"></span>
       <span class="cat-name">${CAT_EMOJI[cat] || "✨"} ${esc(cat)}</span>
       <span class="cat-pct">${Math.round(sum / total * 100)}%</span>
@@ -214,9 +277,16 @@ function openSheet(expense) {
 }
 
 function closeSheet() {
-  $("sheet-backdrop").classList.add("hidden");
-  $("sheet").classList.add("hidden");
+  const sheet = $("sheet"), backdrop = $("sheet-backdrop");
   editingId = null;
+  sheet.classList.add("closing");
+  backdrop.classList.add("closing");
+  setTimeout(() => {
+    sheet.classList.add("hidden");
+    backdrop.classList.add("hidden");
+    sheet.classList.remove("closing");
+    backdrop.classList.remove("closing");
+  }, 200);
 }
 
 function renderChips() {
@@ -251,47 +321,163 @@ $("quick-dates").querySelectorAll("button").forEach(b => {
 
 function markQuickDate() {
   const val = $("f-date").value;
-  const today = iso(new Date());
   $("quick-dates").querySelectorAll("button").forEach(b => {
     b.classList.toggle("active", val === iso(new Date(Date.now() - +b.dataset.days * 864e5)));
   });
 }
 
-$("prev-month").onclick = () => { viewMonth.setMonth(viewMonth.getMonth() - 1); render(); };
-$("next-month").onclick = () => { viewMonth.setMonth(viewMonth.getMonth() + 1); render(); };
+function switchMonth(dir) {
+  viewMonth.setMonth(viewMonth.getMonth() + dir);
+  render();
+  animate($("page"), dir > 0 ? "slideLeft" : "slideRight", 220);
+}
+
+$("prev-month").onclick = () => switchMonth(-1);
+$("next-month").onclick = () => switchMonth(1);
 $("back-btn").onclick = () => { openCat = null; render(); };
 $("fab").onclick = () => openSheet(null);
 $("btn-cancel").onclick = closeSheet;
 $("sheet-backdrop").onclick = closeSheet;
+$("logout").onclick = logout;
 
+// Оптимистичное сохранение: расход появляется сразу, сеть догоняет в фоне
 $("btn-save").onclick = async () => {
   const amount = parseFloat($("f-amount").value.replace(",", ".").replace(/\s/g, ""));
   if (!amount || amount <= 0) { toast("Введите сумму"); return; }
   if (!selectedCategory) { toast("Выберите категорию"); return; }
-  const btn = $("btn-save");
-  btn.disabled = true;
-  try {
-    await save({ id: editingId, amount, category: selectedCategory, note: $("f-note").value.trim() || null, spent_at: $("f-date").value });
-    closeSheet();
-    await loadAll();
+  const exp = { id: editingId, amount, category: selectedCategory, note: $("f-note").value.trim() || null, spent_at: $("f-date").value };
+  const wasEditing = editingId;
+  closeSheet();
+
+  if (wasEditing) {
+    const i = cache.findIndex(e => e.id === wasEditing);
+    const old = cache[i];
+    cache[i] = { ...old, ...exp };
     render();
-    toast(editingId ? "Изменено" : "Добавлено");
-  } catch (e) { toast("Ошибка сохранения"); console.error(e); }
-  btn.disabled = false;
+    try {
+      const saved = await save(exp);
+      cache[i] = { ...cache[i], ...saved };
+      render();
+      toast("Изменено");
+    } catch (e) {
+      cache[i] = old;
+      render();
+      toast("Ошибка сохранения");
+      console.error(e);
+    }
+  } else {
+    const temp = { ...exp, id: "tmp" + Date.now() };
+    cache.push(temp);
+    render();
+    try {
+      const saved = await save({ amount: exp.amount, category: exp.category, note: exp.note, spent_at: exp.spent_at });
+      Object.assign(temp, saved);
+      render();
+      toast("Добавлено");
+    } catch (e) {
+      cache = cache.filter(x => x !== temp);
+      render();
+      toast("Ошибка сохранения");
+      console.error(e);
+    }
+  }
 };
 
+// Оптимистичное удаление
 $("btn-delete").onclick = async () => {
+  const id = editingId;
+  const backup = cache;
+  cache = cache.filter(e => e.id !== id);
+  closeSheet();
+  render();
+  toast("Удалено");
   try {
-    await remove(editingId);
-    closeSheet();
-    await loadAll();
+    await remove(id);
+  } catch (e) {
+    cache = backup;
     render();
-    toast("Удалено");
-  } catch (e) { toast("Ошибка удаления"); console.error(e); }
+    toast("Ошибка удаления");
+    console.error(e);
+  }
+};
+
+/* ===== Экран входа ===== */
+let authMode = "login";
+
+function syncAuthUI() {
+  $("a-go").textContent = authMode === "login" ? "Войти" : "Создать аккаунт";
+  $("a-mode").textContent = authMode === "login" ? "Создать аккаунт" : "У меня есть аккаунт";
+  $("a-pass").setAttribute("autocomplete", authMode === "login" ? "current-password" : "new-password");
+}
+
+function showAuthError(msg) {
+  const el = $("auth-error");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+async function enterApp() {
+  $("auth").classList.add("hidden");
+  try {
+    await loadAll();
+  } catch (e) {
+    console.error(e);
+    toast("Нет связи с базой");
+  }
+  render();
+}
+
+$("a-mode").onclick = () => {
+  authMode = authMode === "login" ? "register" : "login";
+  $("auth-error").classList.add("hidden");
+  syncAuthUI();
+};
+
+$("a-go").onclick = async () => {
+  const login = $("a-email").value.trim(), pass = $("a-pass").value;
+  if (!login || !pass) return showAuthError("Введите логин и пароль");
+  if (login.includes("@") === false && login.length < 3) return showAuthError("Логин — минимум 3 символа");
+  if (pass.length < 6) return showAuthError("Пароль — минимум 6 символов");
+  // Supabase ждёт email: логин превращаем в фиктивный "логин@expenses.local"; явный email тоже принимаем
+  const email = login.includes("@") ? login : login.toLowerCase() + "@expenses.local";
+  const btn = $("a-go");
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "Секунду…";
+  try {
+    if (authMode === "login") {
+      const r = await authReq("login", { email, password: pass });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error_description || "Неверная почта или пароль");
+      setSession(j);
+      await enterApp();
+    } else {
+      const r = await authReq("signup", { email, password: pass });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.msg || j.error_description || "Ошибка регистрации");
+      if (j.access_token) {
+        setSession(j);
+        await enterApp();
+      } else {
+        authMode = "login";
+        syncAuthUI();
+        showAuthError("Подтвердите аккаунт по ссылке из письма (если указывали email), затем войдите");
+      }
+    }
+  } catch (e) {
+    showAuthError(e.message || "Ошибка соединения");
+  }
+  btn.disabled = false;
+  btn.textContent = label;
 };
 
 /* ===== Старт ===== */
 (async () => {
+  if (!session) {
+    $("auth").classList.remove("hidden");
+    syncAuthUI();
+    return;
+  }
   try {
     await loadAll();
   } catch (e) {
