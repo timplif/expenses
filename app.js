@@ -103,10 +103,22 @@ const animate = (el, name, ms = 250) => {
 };
 
 /* ===== Загрузка данных ===== */
+// Снимок последних загруженных данных в localStorage — мгновенный старт без ожидания сети
+const CKKEY = "expenses_cache";
+
+function persistCache() {
+  try { localStorage.setItem(CKKEY, JSON.stringify(cache)); } catch {}
+}
+
+function loadSnapshot() {
+  try { return JSON.parse(localStorage.getItem(CKKEY)) || []; } catch { return []; }
+}
+
 async function loadAll() {
   const r = await api("expenses?select=*&order=spent_at.desc,id.desc&limit=500");
   if (!r.ok) throw new Error(await r.text());
   cache = await r.json();
+  persistCache();
 }
 
 // save() возвращает сохранённую строку (Prefer return=representation) — для оптимистичного UI
@@ -357,6 +369,7 @@ $("btn-save").onclick = async () => {
     try {
       const saved = await save(exp);
       cache[i] = { ...cache[i], ...saved };
+      persistCache();
       render();
       toast("Изменено");
     } catch (e) {
@@ -372,6 +385,7 @@ $("btn-save").onclick = async () => {
     try {
       const saved = await save({ amount: exp.amount, category: exp.category, note: exp.note, spent_at: exp.spent_at });
       Object.assign(temp, saved);
+      persistCache();
       render();
       toast("Добавлено");
     } catch (e) {
@@ -393,6 +407,7 @@ $("btn-delete").onclick = async () => {
   toast("Удалено");
   try {
     await remove(id);
+    persistCache();
   } catch (e) {
     cache = backup;
     render();
@@ -418,13 +433,16 @@ function showAuthError(msg) {
 
 async function enterApp() {
   $("auth").classList.add("hidden");
+  // Мгновенный старт: сначала последний известный снимок данных, сеть догоняет фоном
+  cache = loadSnapshot();
+  if (cache.length) render();
   try {
     await loadAll();
+    render();
   } catch (e) {
     console.error(e);
-    toast("Нет связи с базой");
+    if (!cache.length) toast("Нет связи с базой");
   }
-  render();
 }
 
 $("a-mode").onclick = () => {
@@ -478,13 +496,7 @@ $("a-go").onclick = async () => {
     syncAuthUI();
     return;
   }
-  try {
-    await loadAll();
-  } catch (e) {
-    console.error(e);
-    toast("Нет связи с базой");
-  }
-  render();
+  await enterApp();
 })();
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
